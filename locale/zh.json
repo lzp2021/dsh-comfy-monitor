@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "ComfyUI 监控",
+    "description": "带开关的实时监控：ComfyUI 出图进度 + 服务器 CPU、内存、显卡利用率与温度（含分级温度告警）。",
+    "detail": "docs/DETAIL.md"
+  }
+}

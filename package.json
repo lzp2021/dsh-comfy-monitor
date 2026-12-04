@@ -1,0 +1,60 @@
+{
+  "name": "dsh-comfy-monitor",
+  "version": "1.1.0",
+  "description": "Real-time ComfyUI monitor for DeepSeek Harness: generation progress, CPU, memory, and per-GPU utilization and temperature, with a live panel under the composer and an in-session tool.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lzp2021/dsh-comfy-monitor.git"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "comfyui",
+    "monitor",
+    "gpu-temperature",
+    "progress",
+    "crystools",
+    "stable-diffusion",
+    "status-bar"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": ">=0.2.1-rc.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "monitor.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.0 <5",
+    "@deepseek-ai/dsh-tools": ">=0.1.7-rc.2",
+    "@deepseek-ai/schemastery": ">=3.18.4 <4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

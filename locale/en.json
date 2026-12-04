@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "ComfyUI monitor",
+    "description": "Switchable live monitor for ComfyUI progress, CPU, memory, and per-GPU utilization and temperature with graded heat alerts.",
+    "detail": "docs/DETAIL.md"
+  }
+}

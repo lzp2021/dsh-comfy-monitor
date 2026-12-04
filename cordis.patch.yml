@@ -1,0 +1,6 @@
+# All connection settings come from the plugin Config schema (Settings →
+# Plugins → dsh-comfy-monitor); the patch only registers the row.
+- insert:
+    - id: dsh-comfy-monitor
+      name: dsh-comfy-monitor
+      config: {}
