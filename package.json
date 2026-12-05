@@ -1,6 +1,6 @@
 {
   "name": "dsh-comfy-monitor",
-  "version": "1.1.1",
+  "version": "1.2.1",
   "description": "Real-time ComfyUI monitor for DeepSeek Harness: generation progress, CPU, memory, and per-GPU utilization and temperature, with a live panel under the composer and an in-session tool.",
   "type": "module",
   "license": "MIT",

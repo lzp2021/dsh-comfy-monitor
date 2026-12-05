@@ -45,11 +45,19 @@ export function createMonitor(config) {
         : { Authorization: 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64') },
     }
   }
-  const tempWarn = clamp(config.tempWarn, 40, 120, 80)
-  const tempCrit = clamp(config.tempCrit, 50, 130, 88)
-  const intervalSec = clamp(config.intervalSec, 2, 120, 5)
-  const historyKeep = Math.round(clamp(config.historyKeep, 10, 2000, 360))
-  const watchMaxSec = clamp(config.watchMaxSec, 10, 600, 180)
+  // Live config: values may be plain defaults or schemastery volatile refs
+  // (objects exposing .get()). Re-read on every use so settings edits apply
+  // without restarting the plugin.
+  const cfgVal = (key, fb) => {
+    const v = config ? config[key] : undefined
+    const u = v && typeof v === 'object' && typeof v.get === 'function' ? v.get() : v
+    return u === undefined || u === null || u === '' ? fb : u
+  }
+  const tempWarn = () => clamp(cfgVal('tempWarn', 80), 40, 120, 80)
+  const tempCrit = () => clamp(cfgVal('tempCrit', 88), 50, 130, 88)
+  const intervalSec = () => clamp(cfgVal('intervalSec', 5), 2, 120, 5)
+  const historyKeep = () => Math.round(clamp(cfgVal('historyKeep', 360), 10, 2000, 360))
+  const watchMaxSec = () => clamp(cfgVal('watchMaxSec', 180), 10, 600, 180)
 
   const state = {
     enabled: false,
@@ -86,7 +94,7 @@ export function createMonitor(config) {
   }
 
   function recordAlert(gpuIndex, temp) {
-    const level = temp >= tempCrit ? 'crit' : temp >= tempWarn ? 'warn' : null
+    const level = temp >= tempCrit() ? 'crit' : temp >= tempWarn() ? 'warn' : null
     if (!level) {
       state.alertState.delete(gpuIndex)
       return
@@ -95,7 +103,7 @@ export function createMonitor(config) {
     const now = Date.now()
     if (prev && prev.level === level && now - prev.t < 60_000) return
     state.alertState.set(gpuIndex, { level, t: now })
-    state.alerts.push({ t: now, level, gpu: gpuIndex, tempC: temp, threshold: level === 'crit' ? tempCrit : tempWarn })
+    state.alerts.push({ t: now, level, gpu: gpuIndex, tempC: temp, threshold: level === 'crit' ? tempCrit() : tempWarn() })
     if (state.alerts.length > 50) state.alerts.splice(0, state.alerts.length - 50)
   }
 
@@ -260,7 +268,7 @@ export function createMonitor(config) {
 
   async function snapshot(freshQueue = false) {
     const now = Date.now()
-    if (freshQueue || now - state.lastQueuePoll > intervalSec * 1000) {
+    if (freshQueue || now - state.lastQueuePoll > intervalSec() * 1000) {
       state.lastQueuePoll = now
       try {
         const q = await httpJson('/queue', 6000)
@@ -407,13 +415,23 @@ export function createMonitor(config) {
 
   function pushHistory(snap) {
     state.history.push(compactSample(snap))
-    if (state.history.length > historyKeep) state.history.splice(0, state.history.length - historyKeep)
+    if (state.history.length > historyKeep()) state.history.splice(0, state.history.length - historyKeep())
   }
 
   async function tick() {
     if (!state.enabled || state.tickBusy) return
     state.tickBusy = true
     try {
+      // Volatile settings may change at runtime: re-arm the sampler timer when
+      // the interval changes, and reconnect the WS when the target moves.
+      const wantIv = intervalSec() * 1000
+      if (state.timerIv !== wantIv) startTimer()
+      const t = target()
+      if (state.connectedBase && state.connectedBase !== t.base) {
+        closeWs()
+        connectWs()
+      }
+      state.connectedBase = t.base
       pushHistory(await snapshot(true))
     } catch {
       /* snapshot already records its own errors */
@@ -424,7 +442,9 @@ export function createMonitor(config) {
 
   function startTimer() {
     clearInterval(state.timer)
-    state.timer = setInterval(() => void tick(), intervalSec * 1000)
+    const iv = intervalSec() * 1000
+    state.timerIv = iv
+    state.timer = setInterval(() => void tick(), iv)
   }
 
   function start() {
@@ -500,8 +520,9 @@ export function createMonitor(config) {
   }
 
   async function watch(opts = {}) {
+    const wCap = watchMaxSec()
     const stepSec = clamp(opts.intervalSec, 2, 30, 3)
-    const maxSec = clamp(opts.maxSeconds, 5, watchMaxSec, Math.min(60, watchMaxSec))
+    const maxSec = clamp(opts.maxSeconds, 5, wCap, Math.min(60, wCap))
     const samples = []
     const started = Date.now()
     const hadRunningAtStart = state.runningPrompts.size > 0
@@ -536,7 +557,7 @@ export function createMonitor(config) {
   }
 
   function history(count = 20) {
-    const n = Math.round(clamp(count, 1, historyKeep, 20))
+    const n = Math.round(clamp(count, 1, historyKeep(), 20))
     return { total: state.history.length, items: state.history.slice(-n) }
   }
 
