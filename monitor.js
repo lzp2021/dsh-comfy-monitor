@@ -61,6 +61,7 @@ export function createMonitor(config) {
     queue: null,
     lastQueuePoll: 0,
     lastQueueError: '',
+    prompts: new Map(),
     lastStatsPoll: 0,
     runningPrompts: new Set(),
     progress: new Map(),
@@ -272,6 +273,44 @@ export function createMonitor(config) {
         state.lastQueueError = String(err?.message || err)
       }
     }
+
+    // Prompt lifecycle via /history/{pid}: the entry appears only after execution
+    // ends, so this detects completion even for browser-queued prompts whose
+    // execution WS events are sid-targeted to the queuing client.
+    for (const pid of state.queue ? state.queue.running : []) {
+      if (!state.prompts.has(pid)) state.prompts.set(pid, { startedT: now })
+    }
+    for (const pid of [...state.prompts.keys()]) {
+      const info = state.prompts.get(pid)
+      if (info.finishedT) continue
+      const stillRunning = state.queue ? state.queue.running.includes(pid) : false
+      if (!stillRunning && info.lastCheck && now - info.lastCheck < 3000) continue
+      info.lastCheck = now
+      try {
+        const h = await httpJson(`/history/${pid}`, 6000)
+        const entry = h?.[pid]
+        if (!entry) continue
+        const msgs = entry.status?.messages || []
+        const execErr = msgs.find((m) => m?.[0] === 'execution_error')?.[1]
+        info.finishedT = now
+        info.statusStr = entry.status?.status_str || (execErr ? 'error' : 'success')
+        info.outputsCount = Object.keys(entry.outputs || {}).length
+        info.durationSec = Math.round((info.finishedT - info.startedT) / 100) / 10
+        state.runningPrompts.delete(pid)
+        state.lastFinished = {
+          promptId: pid,
+          outcome: execErr || entry.status?.status_str === 'error' ? 'error' : 'success',
+          durationSec: info.durationSec,
+          outputs: info.outputsCount,
+          message: execErr
+            ? String(execErr?.exception_message || execErr?.exception_type || '').slice(0, 200) || null
+            : null,
+          t: info.finishedT,
+        }
+      } catch {
+        /* transient history poll failure; retry next tick */
+      }
+    }
     const queue = state.queue
     const running = queue ? queue.running : [...state.runningPrompts]
     const m = state.monitor
@@ -297,6 +336,14 @@ export function createMonitor(config) {
         running,
         pending: queue ? queue.pending : null,
       },
+      runningDetail: (queue ? queue.running : []).map((pid) => {
+        const info = state.prompts.get(pid) || {}
+        return {
+          promptId: pid,
+          startedT: info.startedT || null,
+          elapsedSec: info.startedT ? Math.round((now - info.startedT) / 1000) : null,
+        }
+      }),
       progress,
       cpuPercent: m ? round1(m.cpu_utilization) : null,
       ram: m
@@ -354,6 +401,7 @@ export function createMonitor(config) {
       queue: snap.queue?.remaining ?? null,
       pct: snap.progress?.pct ?? null,
       node: snap.progress?.node ?? null,
+      runSec: snap.runningDetail?.[0]?.elapsedSec ?? null,
     }
   }
 
@@ -439,12 +487,15 @@ export function createMonitor(config) {
       trends: trends(),
       recentAlerts: state.alerts.slice(-5),
       lastFinished: snap.lastFinished,
+      runningDetail: snap.runningDetail,
       errors: snap.errors,
       note: !state.enabled
         ? 'Monitor switch is OFF: showing one-shot HTTP data only (no live CPU/GPU temperature). Use toggle to enable live sampling.'
         : snap.source === 'http-fallback'
           ? 'WebSocket data unavailable: no live CPU/GPU temperature. Check server connectivity; will keep retrying.'
-          : null,
+          : (snap.queue?.running?.length && !snap.progress)
+            ? 'Job running. Progress % is unavailable for prompts queued by another client: this ComfyUI sends execution events only to the queuing client. Metrics, GPU temperature, elapsed time and completion detection (via /history polling) are unaffected.'
+            : null,
     }
   }
 
